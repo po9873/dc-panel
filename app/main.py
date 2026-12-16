@@ -957,6 +957,46 @@ async def add_device(request: Request):
     return {"ok": True}
 
 
+@app.put("/api/devices/{device_id}")
+async def edit_device(device_id: str, request: Request):
+    _check_login(request)
+    body = await request.json()
+    name, url, key = (body.get("name") or "").strip(), (body.get("url") or "").strip(), (body.get("secretKey") or "").strip()
+    if not name or not url:
+        raise HTTPException(400, "名称、地址必填")
+    if not url.startswith("http"):
+        url = "http://" + url
+    url = url.rstrip("/")
+    devices = _devices()
+    if not any(d["id"] == device_id for d in devices):
+        raise HTTPException(404, "设备不存在")
+    if any(d["id"] != device_id and d["url"].rstrip("/") == url for d in devices):
+        raise HTTPException(400, "该地址已存在")
+    warning = ""
+    if key:
+        # 只在填了新 secretKey 时校验；连不上（离线设备）仍允许保存，仅给出提示
+        try:
+            async with httpx.AsyncClient() as client:
+                r = await client.get(url + "/api/version", headers=dc_headers(key), timeout=6)
+                if r.status_code == 401:
+                    raise HTTPException(400, "secretKey 校验失败（401）")
+                r.raise_for_status()
+        except HTTPException:
+            raise
+        except Exception as e:
+            warning = f"已保存，但试连失败：{e}"
+    updated = []
+    for d in devices:
+        d = dict(d)
+        if d["id"] == device_id:
+            d["name"], d["url"] = name, url
+            if key:
+                d["secretKey"] = key
+        updated.append(d)
+    _save_devices(updated)
+    return {"ok": True, "warning": warning}
+
+
 @app.delete("/api/devices/{device_id}")
 async def del_device(device_id: str, request: Request):
     _check_login(request)
