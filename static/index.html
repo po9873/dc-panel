@@ -484,7 +484,8 @@ button.sm{font-size:13px;padding:4px 9px;border-radius:7px}
       <input id="nName" placeholder="名称（如：my-nas）" style="flex:1;min-width:110px">
       <input id="nUrl" placeholder="地址（如 dc-host.example:12712）" style="flex:2;min-width:160px">
       <input id="nKey" placeholder="secretKey" style="flex:2;min-width:140px" type="password">
-      <button onclick="addDev()">添加</button>
+      <button id="devBtn" onclick="addDev()">添加</button>
+      <button id="devCancel" class="ghost" style="display:none" onclick="cancelEdit()">取消</button>
     </div>
     <div class="note" style="max-width:var(--devW,100%);margin:8px auto 0">secretKey 即 DockerCopilot WebUI 的登录密码（≥8位）。镜像加速等高级配置请在各 DC 自己的 WebUI 里改。</div>
   </div>
@@ -1226,7 +1227,7 @@ async function loadDevs(){
   $('devList').innerHTML=devices.length?devices.map(d=>`<div class="ov-dev devrow" data-wname="${esc(d.name)}">
     <div class="n"><span class="ov-pulse ${d.online?'on':'off'}"></span><b>${esc(d.name)}</b></div>
     <div class="u">${esc(d.url)}</div>
-    <div class="st"><span class="badge ${d.online?'b-ok':'b-no'}">${d.online?'在线':'离线'}</span>${d.version?`<span class="badge b-info">v${esc(d.version)}</span>`:''}<span style="flex:1"></span><button class="danger del" onclick="delDev('${d.id}')">删除</button></div></div>`).join(''):'<div class="empty">还没有设备，在下方添加</div>';
+    <div class="st"><span class="badge ${d.online?'b-ok':'b-no'}">${d.online?'在线':'离线'}</span>${d.version?`<span class="badge b-info">v${esc(d.version)}</span>`:''}<span style="flex:1"></span><button class="ghost edt" onclick="editDev('${d.id}')">编辑</button><button class="danger del" onclick="delDev('${d.id}')">删除</button></div></div>`).join(''):'<div class="empty">还没有设备，在下方添加</div>';
   if(!devices.find(d=>d.id===curDev)&&devices[0])curDev=devices[0].id;
   renderDevTabs();
   loadAllContainers();
@@ -1314,11 +1315,36 @@ function selAll(on){
   else{(devCt[curDev]||[]).forEach(c=>{sel.delete(curDev+'::'+(c.id||c.name))})}
   renderActiveDevice();
 }
-async function addDev(){
-  try{await api('/api/devices',{method:'POST',body:JSON.stringify({name:$('nName').value,url:$('nUrl').value,secretKey:$('nKey').value})});
-    $('nName').value=$('nUrl').value=$('nKey').value='';loadDevs()}catch(e){alert(e.message)}
+let editId=null;
+function editDev(id){
+  const d=(devices||[]).find(x=>x.id===id);if(!d)return;
+  editId=id;
+  $('nName').value=d.name;$('nUrl').value=d.url;$('nKey').value='';
+  $('nKey').placeholder='secretKey（留空=不修改）';
+  $('devBtn').textContent='保存修改';$('devCancel').style.display='';
+  $('nName').scrollIntoView({behavior:'smooth',block:'center'});$('nName').focus();
 }
-async function delDev(id){if(!confirm('确定删除该设备？'))return;await api('/api/devices/'+id,{method:'DELETE'});if(curDev===id)curDev=null;loadDevs()}
+function cancelEdit(){
+  editId=null;
+  $('nName').value=$('nUrl').value=$('nKey').value='';
+  $('nKey').placeholder='secretKey';
+  $('devBtn').textContent='添加';$('devCancel').style.display='none';
+}
+async function addDev(){
+  const payload={name:$('nName').value,url:$('nUrl').value,secretKey:$('nKey').value};
+  try{
+    if(editId){
+      const r=await api('/api/devices/'+editId,{method:'PUT',body:JSON.stringify(payload)});
+      if(r&&r.warning)alert(r.warning);
+      cancelEdit();
+    }else{
+      await api('/api/devices',{method:'POST',body:JSON.stringify(payload)});
+      $('nName').value=$('nUrl').value=$('nKey').value='';
+    }
+    loadDevs();
+  }catch(e){alert(e.message)}
+}
+async function delDev(id){if(!confirm('确定删除该设备？'))return;await api('/api/devices/'+id,{method:'DELETE'});if(curDev===id)curDev=null;if(editId===id)cancelEdit();loadDevs()}
 async function doUpdateFor(devId,cid){
   const dev=(devices||[]).find(d=>d.id===devId);
   if(!dev){alert('设备不存在');return}
