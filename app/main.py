@@ -2085,15 +2085,18 @@ async def import_config(request: Request):
         imported_selections.append((did, item))
     if not added and not skipped:
         raise HTTPException(400, "文件里没有有效设备（host / secret_key 为空）")
+    # 清理孤儿记录：设备已不存在时，对应的自动化勾选项一并丢弃
+    valid_ids = {d["id"] for d in devices}
+    existing_automation = {k: v for k, v in existing_automation.items() if k in valid_ids}
     for did, item in imported_selections:
         existing_automation[did] = {
             "update": [str(x) for x in (item.get("updatable") or item.get("update") or [])],
             "auto_update": [str(x) for x in (item.get("auto_update") or [])],
         }
+    _save_devices(devices)
     cfg = _config()
     cfg["automation"] = automation
     cfg["automation_devices"] = existing_automation
-    _save_devices(devices)
     _save_config(cfg)
     return {"ok": True, "added": added, "skipped": skipped}
 
