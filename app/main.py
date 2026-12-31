@@ -1002,6 +1002,11 @@ async def del_device(device_id: str, request: Request):
     _check_login(request)
     devices = [d for d in _devices() if d["id"] != device_id]
     _save_devices(devices)
+    cfg = _config()
+    ad = cfg.get("automation_devices") or {}
+    if device_id in ad:/r/n        ad.pop(device_id, None)
+        cfg["automation_devices"] = ad
+        _save_config(cfg)
     return {"ok": True}
 
 
